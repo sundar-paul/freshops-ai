@@ -1,0 +1,65 @@
+# FreshOps AI — Cloud Build CI/CD Pipeline
+# Triggered on push to main branch.
+
+steps:
+  # Step 1: Install dependencies and run linting
+  - name: 'python:3.11'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        pip install -e .[dev]
+        ruff check app/ tests/
+
+  # Step 2: Run unit tests
+  - name: 'python:3.11'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        pip install -e .[dev]
+        pytest tests/unit/ -v
+
+  # Step 3: Build frontend Docker image
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-t'
+      - 'europe-west2-docker.pkg.dev/$PROJECT_ID/freshops/frontend:$COMMIT_SHA'
+      - '-t'
+      - 'europe-west2-docker.pkg.dev/$PROJECT_ID/freshops/frontend:latest'
+      - 'frontend/'
+
+  # Step 4: Push to Artifact Registry
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - 'europe-west2-docker.pkg.dev/$PROJECT_ID/freshops/frontend:$COMMIT_SHA'
+
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - 'europe-west2-docker.pkg.dev/$PROJECT_ID/freshops/frontend:latest'
+
+  # Step 5: Deploy to Cloud Run
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: 'gcloud'
+    args:
+      - 'run'
+      - 'deploy'
+      - 'freshops-ui'
+      - '--image=europe-west2-docker.pkg.dev/$PROJECT_ID/freshops/frontend:$COMMIT_SHA'
+      - '--region=europe-west2'
+      - '--platform=managed'
+      - '--allow-unauthenticated'
+      - '--memory=1Gi'
+      - '--cpu=1'
+      - '--min-instances=0'
+      - '--max-instances=5'
+
+images:
+  - 'europe-west2-docker.pkg.dev/$PROJECT_ID/freshops/frontend:$COMMIT_SHA'
+  - 'europe-west2-docker.pkg.dev/$PROJECT_ID/freshops/frontend:latest'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
